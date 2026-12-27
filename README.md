@@ -1,558 +1,1093 @@
 # Real-Time Transaction Fraud Intelligence Console
 
-**Portfolio-scale fraud intelligence, built for risk triage, investigation control, and audit-ready decisioning.**
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST_API-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)
+![Redpanda](https://img.shields.io/badge/Redpanda-Event_streaming-FF3B00?style=flat-square)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-latest-009688?logo=fastapi&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
-![Redpanda](https://img.shields.io/badge/Redpanda-Kafka--compatible-FF3B00)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Playwright](https://img.shields.io/badge/Playwright-1.60+-2EAD33?logo=playwright&logoColor=white)
+**Distributed systems · Applied machine learning · Event-driven architecture · Fraud investigation**
 
----
+The Fraud Intelligence Console combines transaction scoring, behavioural analysis, network intelligence and AI-assisted investigation within a single fraud operations environment. Analysts can examine individual transactions, prioritise cases across large portfolios and trace decisions through to subsequent workflow activity.
 
-## Executive Summary
-
-A fraud score tells an analyst that a transaction looks suspicious. It does not tell
-them which transaction to review first, why it was flagged, what the analyst decided,
-or whether automation ran correctly afterwards.
-
-This console implements the complete fraud decisioning lifecycle: from transaction intake
-through 4-layer hybrid scoring, risk-tiered analyst queue, evidence-led Case Dossier,
-agentic investigation brief, formal verdict capture, workflow dispatch with callback
-audit, and portfolio-scale async scanning across 10 million transactions.
-
-The system addresses the operational gap between fraud scoring and fraud investigation.
-Every stage has a clear handoff to the next, a durable evidence trail, and a formal
-accountability record.
+[Interactive demonstration](https://transaction-fraud-intelligence-cons.vercel.app) · [API documentation](https://fraud-console-api.onrender.com/docs) · [Architecture](#system-architecture) · [Benchmarks](#performance-benchmarks) · [Application gallery](#application-gallery) · [Quick start](#quick-start)
 
 ---
 
-## Reviewer Fast Path
+## The problem
 
-| Resource | Access |
+Screening millions of transactions and investigating an individual fraud alert place different demands on a system.
+
+Portfolio screening requires sustained processing throughput. An investigator examining a suspicious payment needs responsive access to transaction history, behavioural changes, associated accounts and the evidence behind the risk score.
+
+A further challenge arises once an analyst reaches a decision. The institution needs a record of what the analyst reviewed, which action was taken and whether the downstream workflow completed successfully.
+
+I built the Fraud Intelligence Console to address these requirements within a shared architecture. Transaction processing, portfolio analysis, case investigation and workflow automation operate through distinct execution paths, with PostgreSQL maintaining the underlying decision history.
+
+## Engineering at a glance
+
+| Transactions processed | Average throughput | Page 1,000 latency | Export duration | API restarts during export |
+|:---:|:---:|:---:|:---:|:---:|
+| **10,000,000** | **~1,610 tx/s** | **379 ms** | **113.63 s** | **0** |
+
+The largest documented benchmark processed a synthetic portfolio representing **$25.095 billion in transaction value**, with zero invalid or skipped records.
+
+During an earlier five-million-transaction experiment, the original export implementation timed out after approximately 26 minutes without returning its first byte. I separated bulk export from interactive pagination and introduced server-side cursor streaming with bounded batches.
+
+The subsequent ten-million-transaction export returned its first byte in **6.987 milliseconds** and completed without an API restart.
+
+[Benchmark methodology](docs/RISK_SCAN_BENCHMARKS.md) · [System overview](docs/SYSTEM_SNAPSHOT.md) · [Model documentation](docs/MODEL_CARD.md)
+
+---
+
+## Application overview
+
+The console connects portfolio-level risk analysis with individual case investigation. Analysts can move from an aggregate view of transaction activity to the evidence associated with a specific payment.
+
+<p align="center">
+  <a href="docs/screenshots/01_overview_command_center.png">
+    <img src="docs/screenshots/01_overview_command_center.png" width="900" alt="Fraud Intelligence Console showing portfolio risk indicators, transaction activity and investigation workflows.">
+  </a>
+</p>
+
+<p align="center">
+  <em>Fraud operations overview and investigation workspace.</em>
+</p>
+
+[Open the full-size interface](docs/screenshots/01_overview_command_center.png) · [Explore the application gallery](#application-gallery)
+
+## System architecture
+
+I separated transaction intake, scoring, investigation and portfolio processing so that computationally expensive operations could execute independently of interactive analyst requests.
+
+FastAPI provides the service interface. Redpanda carries events between processing components, PostgreSQL persists transaction and investigation records, and Redis supports fast state access.
+
+Separate consumers handle transaction scoring and AI-assisted investigation. The frontend provides a common workspace for reviewing the resulting evidence and recording analyst decisions.
+
+<details>
+<summary><strong>View end-to-end system architecture</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/01_system_at_a_glance.svg">
+    <img src="docs/architecture/01_system_at_a_glance.svg" width="800" alt="Fraud Intelligence Console architecture covering transaction ingestion, scoring, event streaming, investigation and persistence.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/01_system_at_a_glance.svg)
+
+</details>
+
+<details>
+<summary><strong>View transaction intake and scoring architecture</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/02_scoring_architecture.svg">
+    <img src="docs/architecture/02_scoring_architecture.svg" width="800" alt="Transaction submission, input validation, feature extraction, risk scoring and case creation.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/02_scoring_architecture.svg)
+
+</details>
+
+<details>
+<summary><strong>View analyst investigation and decision workflow</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/03_intelligence_pipeline.svg">
+    <img src="docs/architecture/03_intelligence_pipeline.svg" width="800" alt="Analyst review queue, case evidence, investigation, verdict capture and workflow dispatch.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/03_intelligence_pipeline.svg)
+
+</details>
+
+<details>
+<summary><strong>View AI-assisted investigation architecture</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/04_case_lifecycle.svg">
+    <img src="docs/architecture/04_case_lifecycle.svg" width="800" alt="Evidence assembly, language model inference, response validation, failure handling and independent analyst review.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/04_case_lifecycle.svg)
+
+</details>
+
+<details>
+<summary><strong>View portfolio risk processing architecture</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/05_risk_scan_pipeline.svg">
+    <img src="docs/architecture/05_risk_scan_pipeline.svg" width="800" alt="Asynchronous portfolio ingestion, batched scoring, persistence, indexed retrieval, streaming export and case promotion.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/05_risk_scan_pipeline.svg)
+
+</details>
+
+<details>
+<summary><strong>View workflow automation and audit architecture</strong></summary>
+
+<p align="center">
+  <a href="docs/architecture/07_workflow_automation_audit.svg">
+    <img src="docs/architecture/07_workflow_automation_audit.svg" width="800" alt="Analyst verdict, n8n workflow dispatch, callback handling, event persistence and reliability monitoring.">
+  </a>
+</p>
+
+[Open the full-size diagram](docs/architecture/07_workflow_automation_audit.svg)
+
+</details>
+
+---
+
+## Fraud scoring architecture
+
+The significance of a transaction depends on its context.
+
+A large payment may be routine for one account and highly unusual for another. Several individually unremarkable transfers may also reveal a coordinated pattern when examined through shared devices and counterparties.
+
+The scoring engine combines predictive modelling with explicit controls, behavioural indicators and relationships between entities.
+
+| Component | Risk assessment | Implementation |
+|---|---|---|
+| Predictive model | How unusual is the transaction given its characteristics? | XGBoost classification |
+| Rule controls | Does the transaction breach an explicit risk condition? | Configurable transaction and payment rules |
+| Behavioural analysis | Has the account departed from its established activity? | Entity-level amount, velocity and spending indicators |
+| Graph intelligence | Is the transaction connected to suspicious activity across other entities? | Shared devices, counterparty concentration and network patterns |
+| Contextual enrichment | Do additional banking signals increase the level of concern? | Device trust, geographic distance, failed attempts and payment history |
+
+### Predictive model
+
+The reference classifier uses gradient-boosted decision trees trained on synthetic transaction data. Its output contributes to a broader risk assessment alongside deterministic rules and contextual indicators.
+
+I selected a tree-based model to capture interactions between transaction characteristics while retaining access to individual feature contributions through TreeSHAP.
+
+<details>
+<summary><strong>View model features and training configuration</strong></summary>
+
+| Feature | Description |
 |---|---|
-| Live inspection console | https://transaction-fraud-intelligence-cons.vercel.app |
-| Swagger API | https://fraud-console-api.onrender.com/docs |
-| 10M benchmark evidence | [docs/RISK_SCAN_BENCHMARKS.md](docs/RISK_SCAN_BENCHMARKS.md) |
-| Model card | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) |
-| System snapshot | [docs/SYSTEM_SNAPSHOT.md](docs/SYSTEM_SNAPSHOT.md) |
-| Full case study | [docs/PORTFOLIO_CASE_STUDY.md](docs/PORTFOLIO_CASE_STUDY.md) |
-| MLOps readiness | [docs/MLOPS_READINESS.md](docs/MLOPS_READINESS.md) |
-| Screenshot gallery | [Jump to screenshots](#screenshot-gallery) |
+| `amount` | Transaction amount |
+| `is_high_amount` | Transaction exceeds the configured amount threshold |
+| `is_night_transaction` | Transaction occurs between 00:00 and 05:59 UTC |
+| `is_international` | Transaction originates outside the registered domestic region |
+| `is_high_risk_payment_method` | Payment method belongs to a configured risk category |
+| `is_high_risk_country` | Transaction involves a configured higher-risk jurisdiction |
+| `is_high_risk_merchant_category` | Merchant category belongs to a configured risk set |
+| `has_device_id` | Device identifier is available |
+| `is_mobile_device` | Transaction originates from a mobile device |
 
----
+| Model parameter | Configuration |
+|---|---|
+| Estimator | XGBClassifier |
+| Model family | Gradient-boosted decision trees |
+| Predictive features | 9 |
+| Training data | Synthetic transactions |
+| Random state | 42 |
+| Model artefact | `saved_models/fraud_model.pkl` |
+| Approximate artefact size | 106 KB |
 
-## The Fraud Operations Gap
+The fitted model is included in the repository. The model card documents feature definitions, training configuration and artefact verification.
 
-| Fraud operations challenge | Why score-only detection falls short | Console response | Business value |
-|---|---|---|---|
-| Portfolio-wide triage | Scoring one transaction at a time cannot cover institutional portfolio volume | Async portfolio scan: 10M transactions, bounded memory, indexed pagination | Risk teams gain complete portfolio coverage, not point samples |
-| Analyst overload | Flat alert lists force analysts to spend equal time on low-risk and high-risk cases | P0-P3 risk-tiered review queue ordered by descending risk score | Analyst time concentrates on the highest-urgency cases first |
-| Risk exposure prioritisation | Raw score does not quantify the dollar value at risk across the portfolio | Exposure surfaced per tier across the full portfolio scan | Risk leadership sees aggregate exposure concentration, not just flagged counts |
-| Evidence quality | Model output alone provides no grouped investigation context | Evidence-structured Case Dossier: base signals, behavioural indicators, graph topology, model attribution | Analysts understand why a transaction was flagged, not just that it was |
-| Investigation traceability | Manual investigation notes are informal and unrecorded | Formal analyst verdict capture with structured evidence and AI investigation briefs | Every investigation has a documented outcome linked to a case record |
-| Workflow accountability | Automation actions with no confirmation create audit blind spots | Workflow callback events persisted to PostgreSQL; missing callbacks visible in reliability monitoring | Automation accountability is measurable, not assumed |
-| Large export and downstream review | Analyst UI cannot export millions of scored results without memory instability | Server-side cursor streaming export: 1.64 GiB at 6.987 ms time to first byte, zero restarts | Risk, compliance, and model teams can extract the complete scored portfolio |
-| Model and rule transparency | Opaque model output does not support analyst or compliance review | Per-layer reason codes and TreeSHAP model attribution per case | Every decision is explainable to the analyst and traceable to the scoring configuration |
-| High-risk case promotion | Portfolio scan results are disconnected from individual case investigation | Promote-to-case: any flagged scan row escalates to a full Case Dossier | A pattern spotted in bulk review moves directly into structured individual investigation |
+[Model card](docs/MODEL_CARD.md)
 
----
+</details>
 
-## Fraud Decisioning System
+### Risk score composition
 
-The console connects every stage of the fraud decisioning lifecycle into a structured
-operational workflow:
+The default configuration assigns a weight of 0.60 to the XGBoost class prediction and 0.40 to the deterministic rule flag. Both inputs are binary.
 
+```python
+base_score = 0.60 * model_prediction + 0.40 * rule_flag
 ```
-Raw transaction or portfolio file
-  --> 4-layer hybrid scoring
-  --> Risk tier assignment (P0 critical / P1 high / P2 medium / P3 low)
-  --> Priority analyst review queue
-  --> Evidence-led Case Dossier
-  --> agentic investigation brief (advisory; analyst keeps decision control)
-  --> Formal analyst verdict
-  --> Workflow automation dispatch
-  --> Callback audit event
-  --> Reliability monitoring
-  --> Exportable, paginated portfolio-level risk results
+
+For each transaction, the scoring engine adds contextual, behavioural and graph indicators and caps the final score at 1.0.
+
+```python
+risk_score = min(
+    1.0,
+    base_score + rich_boost + behavioural_boost + graph_boost
+)
 ```
 
-The system closes the gap between three operational functions that score-only approaches
-leave disconnected:
+The score ranks transactions for investigation. Estimating the probability of fraud would require separate calibration against observed transaction outcomes.
 
-| Function | What this means operationally |
+[Model inference](src/models/predict.py) · [Scoring logic](src/triage/investigator.py) · [Default thresholds](src/config/config.py)
+
+### Transaction decisions
+
+| Risk score | Recommendation | Operational interpretation |
+|---|---|---|
+| Below 0.30 | `APPROVE` | Lower-risk transaction |
+| 0.30 to below 0.70 | `REVIEW` | Further investigation warranted |
+| 0.70 and above | `BLOCK` | Elevated risk requiring intervention |
+
+These recommendations guide investigation. Analysts retain responsibility for reviewing the evidence and recording a verdict.
+
+The appropriate operating thresholds depend on fraud losses, investigation capacity, false-positive costs and the consequences of interrupting legitimate payments.
+
+---
+
+## Behavioural and network intelligence
+
+A transaction can fall within conventional risk thresholds while representing a significant departure from an account's previous behaviour.
+
+The console evaluates transaction-level evidence alongside account activity and relationships between entities.
+
+| Investigation scenario | Relevant evidence |
 |---|---|
-| Fraud prediction | 4-layer scoring assigns a risk score with per-layer reason codes to every transaction |
-| Fraud investigation | Case Dossier surfaces grouped evidence; AI brief provides structured context; analyst records a formal verdict |
-| Fraud governance | Every decision, automation action, and AI output is persisted with version traceability |
+| Unusual spending activity | Amount deviation, balance changes and historical spending behaviour |
+| Rapid transaction activity | Velocity deviation and payment frequency |
+| Account takeover indicators | New devices, unfamiliar locations and changes in payment behaviour |
+| Shared-device activity | Device reuse across multiple accounts |
+| Potential mule accounts | Concentration of incoming transfers from multiple counterparties |
+| Distribution networks | Outgoing transfers across multiple recipients |
 
-**Services:** FastAPI (backend), Next.js 16 (analyst console), PostgreSQL 16 (persistence),
-Redpanda (event broker), Redis (cache), scoring consumer, investigation consumer: seven
-services, single command startup.
+### Graph-based investigation
 
----
+An account receiving transfers from several unrelated counterparties may warrant investigation even when each individual payment appears ordinary.
 
-## System at a Glance
+The graph component examines relationships between accounts, devices and counterparties. It identifies patterns including concentrated incoming transfers, distributed outgoing transfers and cross-account device reuse.
 
-![System at a Glance: analyst console, FastAPI, hybrid scoring engine, PostgreSQL case store, analyst operations, and portfolio scan pipeline](docs/architecture/01_system_at_a_glance.svg)
+These indicators provide additional evidence for investigation. Establishing whether an account is involved in fraudulent activity requires further review.
 
-| Layer | Components |
+<details>
+<summary><strong>View behavioural and graph indicators</strong></summary>
+
+| Indicator | Interpretation |
 |---|---|
-| API | FastAPI: scoring, case management, scan jobs, workflow dispatch, 27 endpoints |
-| Frontend | Next.js 16: analyst queue, case dossiers, portfolio scan, workflow audit, reliability metrics |
-| Persistence | PostgreSQL 16: cases, investigations, verdicts, events, 10M scan results |
-| Event streaming | Redpanda (Kafka-compatible): scoring and investigation pipelines |
-| Runtime | Docker Compose, 7 services, single command |
+| `BEHAVIOURAL_AMOUNT_DEVIATION` | Transaction amount departs from the entity's historical pattern |
+| `BEHAVIOURAL_VELOCITY_DEVIATION` | Transaction frequency departs from established activity |
+| `BEHAVIOURAL_PROFILE_SHIFT` | Multiple changes in account behaviour |
+| `MULE_FAN_IN_PATTERN` | Incoming activity concentrated across several sending entities |
+| `MULE_FAN_OUT_PATTERN` | Outgoing activity distributed across multiple recipients |
+
+Controlled simulations cover five fraud scenarios.
+
+- Transaction velocity manipulation
+- Amount structuring
+- Geographic dispersion
+- Device rotation
+- Coordinated mule-network activity
+
+These simulations examine the response of implemented controls to deliberately constructed patterns. Estimating detection effectiveness requires labelled outcomes and representative evaluation data.
+
+</details>
 
 ---
 
-## Operational Fraud Intelligence Results
+## Analyst investigation
 
-Benchmark basis: controlled synthetic transaction portfolios were used to validate scale,
-tier routing, exposure surfacing, export stability, and investigation workflow behaviour.
-Institution-specific deployment would calibrate thresholds, labels, and review policies
-against historical fraud outcomes.
+A fraud score establishes a starting point for investigation. The analyst still needs to determine which signals contributed to the assessment, whether legitimate explanations exist and what action the evidence supports.
 
-| Metric | Result | Type |
-|---|---|---|
-| 10M benchmark: transactions processed | 10,000,000 / 10,000,000 (100%) | Measured |
-| 10M benchmark: valid / invalid / skipped | 10,000,000 / 0 / 0 | Measured |
-| 10M benchmark: total portfolio exposure scored | $25,095,000,000 | Measured |
-| 10M benchmark: high-priority tier exposure surfaced | $24,455,516,419 | Measured |
-| 10M benchmark: average scoring throughput | ~1,610 transactions/sec | Measured |
-| 10M benchmark: processing duration | ~103 minutes | Measured |
-| 10M benchmark: deep pagination (page 1,000 on 10M result set) | 0.379s | Measured |
-| 10M benchmark: streaming export time to first byte (1.64 GiB) | 6.987 ms | Measured |
-| 10M benchmark: export duration | 113.63s | Measured |
-| 10M benchmark: API restarts during and after export | 0 | Measured |
-| 5M benchmark: P0+P1 priority review share | 24.45% (1,222,251 of 5,000,000 transactions) | Measured |
-| 5M benchmark: P3 low-risk routing | 75.55% (3,777,749 transactions) | Measured |
-| 5M benchmark: total portfolio exposure | $6,982,753,484 | Measured |
-| 5M benchmark: P0 critical-tier exposure | $5,058,942,542 | Measured |
-| 10K rich scan: P0+P1 priority review share | 24.55% (2,455 of 10,000 transactions) | Measured |
-| 10K rich scan: P3 low-risk routing | 70.12% (7,012 transactions) | Measured |
-| E2E Playwright checks | 11 / 11 passed | Measured |
-| Release readiness checks | 40 / 40 passed | Measured |
-| Scoring intelligence layers | 4 | Implemented |
-| Backend API endpoints | 27 | Implemented |
-| Frontend analyst console | Multi-page analyst workflow covering intake, queue, cases, portfolio scan, audit, and reliability views | Implemented |
+The Case Dossier consolidates transaction information, predictive explanations, behavioural indicators and network relationships within an individual investigation record.
 
----
+<p align="center">
+  <a href="docs/screenshots/06_case_dossier_evidence.png">
+    <img src="docs/screenshots/06_case_dossier_evidence.png" width="850" alt="Individual fraud case dossier showing transaction evidence, model signals, behavioural indicators and network relationships.">
+  </a>
+</p>
 
-## From Portfolio Risk to Analyst Decision
+<p align="center">
+  <em>Individual transaction investigation and supporting evidence.</em>
+</p>
 
-The console is designed to move risk from raw transaction data into analyst action.
-Portfolio files and individual transactions are scored, routed into priority tiers,
-converted into evidence-led cases, and closed through analyst verdicts and workflow audit records.
+[Open the full-size case dossier](docs/screenshots/06_case_dossier_evidence.png)
 
-![Fraud Intelligence Command Center](docs/screenshots/01_overview_command_center.png)
+### Model explainability
 
-*Command center view showing system status, fraud intelligence summary, and entry points into triage workflows.*
+The explanation service uses TreeSHAP to identify how individual features contribute to the XGBoost prediction.
 
-![Priority Review Queue](docs/screenshots/05_review_queue_prioritization.png)
-
-*Risk-tiered review queue that concentrates analyst attention on P0-P1 priority cases while keeping lower-risk activity filterable.*
-
-![Case Dossier Evidence View](docs/screenshots/06_case_dossier_evidence.png)
-
-*Evidence-led Case Dossier showing the transition from scored transaction to reviewable investigation record.*
-
-| Step | Console action | Fraud operations value |
-|---|---|---|
-| 1 | Score transaction or portfolio file | Converts raw activity into risk-ranked records |
-| 2 | Assign P0-P3 risk tiers | Separates immediate review from lower-risk handling |
-| 3 | Route high-priority cases to queue | Concentrates analyst effort on the highest-risk segment |
-| 4 | Build Case Dossier | Turns a score into evidence-led investigation context |
-| 5 | Generate agentic investigation brief | Supports analyst review without replacing analyst decision control |
-| 6 | Capture verdict and workflow callback | Creates an audit-ready decision and automation trail |
-| 7 | Export scored portfolio | Enables downstream fraud, risk, and governance review |
-
----
-
-## Portfolio Triage at Scale
-
-A fraud team cannot manually inspect a 10-million-transaction portfolio. It needs
-complete scoring, prioritised review, tiered exposure visibility, and exportable results.
-
-Across three benchmark runs using controlled synthetic transaction data, approximately
-24-25% of transactions were routed to P0-P1 priority review, with 70-75% scoring P3
-low-risk. This concentration allows analyst review to focus on the highest-risk quarter
-of the portfolio rather than a flat, undifferentiated alert list.
-
-| Benchmark | Transactions scored | Priority review (P0+P1) | Low-risk routing (P3) | Primary evidence | Operational meaning |
-|---|---|---|---|---|---|
-| 10K legacy scan | 10,000 | 24.59% (2,459 transactions) | 75.41% (7,541 transactions) | Consistent priority routing behaviour across a compact synthetic portfolio | Consistent tier routing established at baseline scale |
-| 10K rich banking scan | 10,000 | 24.55% (2,455 transactions) | 70.12% (7,012 transactions) | Rich signal tier routing with P0-P1 priority concentration and P3 low-risk handling | Rich signal layer confirmed on synthetic banking scenarios |
-| 5M benchmark | 5,000,000 | 24.45% (1,222,251 transactions) | 75.55% (3,777,749 transactions) | $6.98B total exposure scored; $5.06B surfaced in P0 critical tier | Review queue concentrated on 1 in 4 transactions; $5.06B critical-tier surfaced |
-| 10M benchmark | 10,000,000 | 100% assigned P1 or P3 | N/A | $25.1B total exposure scored; $24.5B surfaced in high-priority tier | $25 billion portfolio scored, tiered, and exported in a single async run |
-
-All benchmark figures are from controlled synthetic portfolios.
-
-**10M benchmark operational evidence:**
-
-| Capability | Evidence |
-|---|---|
-| Async upload acceptance | HTTP 202 in 5.79s; scan job returned immediately without blocking the API |
-| Processing | 10,000,000 / 10,000,000 rows; zero invalid; zero skipped; ~103 minutes; ~1,610 transactions/sec |
-| Paginated analyst review | Page 1 in 0.676s; page 2 in 0.247s; deep page 1,000 in 0.379s after composite index hardening |
-| P1 tier filter query | 8,420,051 matching rows returned in 4.188s |
-| Streaming export | 1.64 GiB / 10,000,001 lines; TTFB 6.987 ms; duration 113.63s; zero API restarts; OOMKilled false |
-| Promote-to-case | Individual scan rows promotable to full Case Dossiers via the portfolio scan interface |
-
----
-
-## Critical Findings from Implementation
-
-Implementing the console showed that transaction fraud is not solved by a model score
-alone. The operational challenge is converting risk signals into prioritised review,
-evidence-led investigation, accountable workflow actions, and measurable feedback loops.
-
-| Finding | Evidence from implementation | Business impact |
-|---|---|---|
-| Fraud detection becomes useful only when connected to workflow | Scoring, tier assignment, Case Dossier review, AI investigation briefs, analyst verdicts, workflow dispatch, and callback audit events are linked in one lifecycle | Converts fraud prediction into a complete fraud decisioning workflow |
-| Priority routing can reduce analyst overload | Across the 5M, 10K legacy, and 10K rich synthetic benchmarks, roughly 24-25% of transactions routed to P0-P1 priority review while 70-75% routed to P3 low-risk handling | Analysts can focus immediate review on the riskiest quarter of the portfolio instead of a flat alert list |
-| Portfolio-wide scoring changes the review model | The 10M benchmark processed 10,000,000 / 10,000,000 rows, scored $25.1B in portfolio exposure, exported 1.64 GiB of results with zero invalid rows, zero skipped rows, and zero API restarts | Risk teams can move from sample-based inspection to full-portfolio triage, filtering, export, and downstream review |
-| Investigation governance is as important as model accuracy | Each case can include model attribution, behavioural indicators, graph signals, AI investigation context, analyst verdict, workflow dispatch, and callback audit events | Fraud decisions become explainable, reviewable, and traceable for compliance, disputes, analyst handover, and model governance |
-
----
-
-## Core Challenges Addressed
-
-| Challenge | Why it matters in fraud operations | System response | Remaining hardening path |
-|---|---|---|---|
-| False positives versus analyst workload | Too many alerts overwhelm investigators and increase customer friction | Risk tiers, priority review routing, P3 low-risk handling, analyst queue filters | Use analyst verdicts and confirmed outcomes to tune thresholds and reduce false positive rates |
-| False negatives versus fraud loss exposure | Missed fraud produces direct loss, customer impact, and delayed detection | Hybrid model/rule scoring, behavioural signal expansion, graph mule indicators, adversarial scenario validation | Add labelled outcome evaluation, recall monitoring, and champion/challenger models |
-| Scale versus usability | A fraud system that can score millions of rows but cannot filter, page, or export results is not operationally useful | Async scan jobs, persisted risk tiers, indexed pagination, streaming export, promote-to-case | Add saved review cohorts, analyst assignment queues, and downstream case management integrations |
-| AI assistance versus decision control | Fraud enforcement cannot rely on unbounded autonomous LLM output | AI investigation briefs are advisory, schema-validated, failure-bounded, persisted, and reviewed by analysts | Add production prompt governance, version comparison, and investigation quality scoring |
-| Auditability versus automation opacity | Workflow automation must be traceable when actions succeed, fail, or never callback | Workflow dispatch and callback events are persisted; reliability metrics surface missing or degraded events | Add DLQ, retry policy, alerting, and external audit sink integrations |
-
----
-
-## Investigation and Audit Control
-
-Scoring identifies risk. The Case Dossier makes the evidence structured and actionable.
-Every alert becomes an investigation record with a durable outcome.
-
-**Case Dossier evidence groups:**
-
-| Evidence group | Contents |
-|---|---|
-| Base signals | ML risk score, decision tier, rule flag, 9-feature signal factors, reason codes |
-| Enriched signals | Device trust score, geo distance, velocity, failed attempts, merchant risk, new payee, chargeback history |
-| Behavioural indicators | Amount deviation from entity baseline, velocity deviation, balance drop ratio, new device, new country, new counterparty, unusual channel |
-| Graph intelligence | Shared device indicator, cross-account device reuse, counterparty fan-in, counterparty fan-out |
-
-**Analyst decisioning and governance:**
-
-| Capability | How it works | Governance value |
-|---|---|---|
-| Model attribution | Per-feature XGBoost contributions via TreeSHAP at GET /cases/{id}/explain | Every scored decision is explainable at the feature level |
-| AI investigation brief | Structured recommendation, confidence rating, risk and mitigating factors, rules triggered, playbooks referenced | AI supports the analyst. Analyst verdict always required before any operational action. |
-| Version-tracked AI brief traceability | Every investigation record tagged with the agent configuration that produced it | Every AI brief is attributable to the specific model configuration in use at the time |
-| Bounded failure handling | Ollama failure, schema failure, and unexpected errors each produce a specific visible failure-state record | No investigation attempt disappears silently. Analysts see failure state, not a blank. |
-| Formal verdict capture | Analyst submits Confirmed Fraud / False Positive / Approved with notes | Every case outcome is formally recorded and linked to the case record |
-| Workflow dispatch | Verdict triggers workflow notification; automation layer processes the case event | Automation is triggered by analyst decision, not by model output alone |
-| Callback audit trail | Every automation action writes a callback event to PostgreSQL | Missing or failed callbacks are visible in reliability monitoring |
-| Reliability monitoring | Health verdict computed from actual event records: Healthy / Degraded / Critical | Fraud operations leadership can see automation health without querying service logs |
-
----
-
-## How Transactions Move Through the System
-
-These flows show how the console converts fraud signals into operational decisions.
-
-### 1. Transaction Intake and Scoring
-
-![Transaction Intake and Scoring: submission, API validation, feature extraction, four-layer scoring, score composition, risk tier, reason codes, case record](docs/architecture/02_scoring_architecture.svg)
-
-### 2. Analyst Case Dossier and Verdict
-
-![Analyst Case Dossier and Verdict: review queue, evidence groups, analyst review, verdict capture, workflow dispatch, audit trail](docs/architecture/03_intelligence_pipeline.svg)
-
-### 3. Advisory Investigation Brief
-
-![Advisory Investigation Brief: evidence assembly, local LLM inference, schema validation, failure-bounded persistence, analyst review, human verdict](docs/architecture/04_case_lifecycle.svg)
-
-*Advisory brief surfaces structured investigation context. Analyst keeps decision control. Every brief is version-tracked and failure-bounded.*
-
-### 4. Portfolio Risk Scan
-
-![Portfolio Risk Scan Pipeline: CSV upload, async scan job, chunked scoring, tier counters, indexed results, pagination, streaming export, case promotion](docs/architecture/05_risk_scan_pipeline.svg)
-
-### 5. Workflow Automation and Audit
-
-![Workflow Automation and Audit: analyst verdict triggers workflow dispatch, n8n callback automation, events table persistence, reliability metrics, and missing-callback visibility](docs/architecture/07_workflow_automation_audit.svg)
-
-*Analyst verdict triggers workflow dispatch through n8n. The callback event fans out to the workflow events table, reliability metrics, and missing-callback visibility, so automation actions are auditable, not assumed.*
-
----
-
-## Intelligence Layers
-
-| Layer | Purpose | Output | Why it matters |
-|---|---|---|---|
-| Model scoring | XGBoost probability over transaction and device features | Bounded risk probability 0.0 to 1.0 | Captures nonlinear fraud patterns that static rules miss |
-| Rule controls | Deterministic flags: high amount, unusual time, risky payment method, risky geography | Binary rule flag; contributes 40% of base score | Transparent, auditable guardrails alongside the model |
-| Behavioural profiling | Compares transaction against entity-level norms for amount, velocity, and spend pattern | BEHAVIOURAL_AMOUNT_DEVIATION, BEHAVIOURAL_VELOCITY_DEVIATION, BEHAVIOURAL_PROFILE_SHIFT | Detects individually unremarkable transactions that deviate sharply from an entity baseline |
-| Graph / mule detection | Identifies shared-device clusters, fan-in patterns (mule receivers), and fan-out patterns (distribution accounts) | MULE_FAN_IN_PATTERN, MULE_FAN_OUT_PATTERN, graph boost contribution | Detects coordinated fraud rings invisible to single-transaction analysis |
-| AI investigation briefs | Evidence-grouped investigation brief, version-tracked, bounded failure handling | COMPLETE or failure-state brief persisted per case | Structures investigation context for analysts without removing analyst decision control |
-
-The risk score is composed from model risk, rule controls, behavioural indicators, and graph
-intelligence. The exact signal composition is documented in the model governance record and
-can be calibrated for institution-specific labelled outcomes.
-
-Decision tiers: APPROVE below 0.3, REVIEW 0.3 to 0.7, BLOCK above 0.7. Each layer
-contributes independently; a transaction flagged only by graph topology can reach REVIEW
-or BLOCK without triggering behavioural or rule signals.
-
-These thresholds are validated within the synthetic benchmark and adversarial simulation
-environment. Institution-specific deployment requires calibration against labelled
-historical outcomes, false-positive cost analysis, and model-risk review.
-
-Adversarial simulation validates detection coverage across five fraud pattern families:
-velocity manipulation, amount structuring, geographic dispersion, device rotation, and
-mule-network coordination.
-
----
-
-## Model and Rule Tradeoffs
-
-| Option | Strength | Trade-off | Decision |
-|---|---|---|---|
-| Rules-only | Deterministic, transparent, no training data required | Brittle, misses nonlinear patterns, requires constant manual updates | Used as a 40% guardrail component within the base score, not as the sole decision engine |
-| Logistic Regression | Explainable coefficients, calibrated probability | Underperforms on nonlinear fraud feature interactions | Not chosen as the primary scoring layer; XGBoost is a strong practical fit for structured tabular fraud scoring |
-| Random Forest | High accuracy, robust to outliers | Harder to calibrate probability output, larger deployment footprint | Viable alternative; XGBoost selected for tighter calibration and a lighter serialised artifact |
-| **XGBoost (selected)** | Strong on nonlinear interactions, calibrated probability output, fast inference, small artifact (~106 KB), TreeSHAP attribution | Requires calibration data for institution deployment; threshold tuning applies at institution scale | Champion model for structured transaction scoring. Deployable, interpretable, and appropriate for the current tabular feature set |
-| Neural network | Learns complex representations at scale | Requires large labelled production datasets; not necessary for the current structured tabular scoring layer | Reserved for future labelled-outcome expansion |
-| Pure LLM decisioning | Flexible, handles unstructured context | Non-deterministic, unauditable, high latency; not appropriate for enforcement decisions | Constrained to advisory investigation support. LLM used only in the investigation brief layer, with analyst verdict always required |
-
----
-
-## System Design Tradeoffs
-
-| Decision | Selected | Alternative | Why selected | What was sacrificed |
-|---|---|---|---|---|
-| Backend API | FastAPI | Flask, Django | Async-native, typed endpoints, Pydantic validation, auto-generated API docs at /docs | Smaller ecosystem than Django |
-| Frontend | Next.js 16 | Streamlit | Product-grade multi-page analyst console, TypeScript, full component control | Longer build time than a simpler analytics tool |
-| Persistence | PostgreSQL 16 | SQLite, file storage | ACID transactions, composite indexes, streaming cursor export, deep pagination at 10M rows | Requires managed setup |
-| Event streaming | Redpanda (Kafka-compatible) | Synchronous-only API | Decouples fast scoring from slower investigation; POST /predict returns HTTP 202; investigation retries independently | Infrastructure complexity |
-| Cache | Redis 7 | No cache | Idempotency support, fast state access, deduplication | Adds a service to the runtime |
-| Workflow automation | n8n callback pattern | Code-only workflow | Callback events are durable and measurable; missing callbacks are detectable in reliability metrics | External dependency |
-| AI investigation | Advisory briefs with version-tracked investigation configuration | Autonomous AI enforcement | Analyst keeps decision control; every brief is traceable to its agent configuration | LLM latency; requires Ollama on host |
-| Deployment | Docker Compose (7 services) | Managed cloud | Fully reproducible for local review; single command startup; no cloud credentials required | Cloud infrastructure required for deployment at institution scale |
-
----
-
-## Engineering Hardening Journey
-
-Each scale step exposed a different operational failure mode. The system was hardened
-before the next scale step was attempted.
-
-| Scale / scenario | Failure mode observed | Engineering response | Fraud operations value |
-|---|---|---|---|
-| 500K rows | Tier summary recomputation re-scanned all prior rows after each chunk; O(N^2) degradation | Running counter columns incremented per chunk | Scan summary remains responsive regardless of portfolio size |
-| 2.5M rows | PostgreSQL table bloat from prior benchmark churn slowed reads; export buffered too much state before flushing | VACUUM FULL and dead-space reclaim; StreamingResponse introduced | Large portfolio scans do not accumulate bloat into subsequent runs |
-| 5M rows | Export routed through UI pagination helper; timed out before first byte after ~26 minutes; API restarted | Server-side cursor export with bounded-batch iterator; dedicated path separate from UI pagination | 824.14 MB export stable at 5M rows; TTFB 0.0055s; zero restarts |
-| 7.5M rows | Result queries scanned by scan_id and sorted millions of rows without composite index support | Composite ordered indexes with NULLS LAST on (scan_id, risk_score DESC, row_number ASC) and on (scan_id, tier, risk_score DESC, row_number ASC) | Page 1,000 on 10M rows bounded at 0.379s after index hardening |
-| 10M rows | Full end-to-end validation required after ingestion, export, dedup, and index hardening | Bounded-memory benchmark mode; 10M benchmark passed end-to-end | $25.1B portfolio scored, tiered, paginated, and exported; zero restarts; zero invalid rows |
-| AI investigation failures | Ollama failures produced invisible or raw error states with no durable outcome | Three distinct failure paths each produce analyst-readable visible failure-state records persisted to PostgreSQL | No investigation attempt disappears without a visible, durable outcome |
-| Workflow audit blind spots | Automation dispatch with no confirmation created audit gaps | Callback events persisted to PostgreSQL; reliability metrics compute health verdict from actual event records | Missing or failed automation actions are detectable in the reliability dashboard, not hidden |
-| Analyst queue without prioritisation | Flat alert lists waste analyst time on low-risk cases at any portfolio scale | P0-P3 tier assignment at ingestion; server-side tier filters on scan results | High-risk cases surface at the top of the analyst queue regardless of portfolio volume |
-
----
-
-## Institution Deployment Expansion Path
-
-Institution-specific deployment would expand fraud detection and governance capabilities across these areas:
-
-| Recommendation | Fraud problem addressed | How the console supports it | Business value | Priority |
-|---|---|---|---|---|
-| Closed-loop fraud outcome feedback | Fraud teams cannot reduce false positives or false negatives reliably unless analyst decisions and downstream fraud outcomes become labelled feedback | Use analyst verdicts, confirmed fraud, false positives, chargebacks, disputes, and manual overrides as outcome labels for threshold calibration, rule tuning, model retraining, drift monitoring, and fraud-pattern analysis | Creates a measurable improvement loop where the console becomes stronger as real fraud outcomes are observed | High |
-| Calibrate thresholds using institution-specific labelled fraud outcomes | Current thresholds (REVIEW 0.3 / BLOCK 0.7) are validated on synthetic data and may produce incorrect FPR or FNR on real portfolios | Environment-variable thresholds are already configurable; analyst verdict history provides the calibration signal | Reduces both missed fraud and unnecessary analyst burden on legitimate transactions | High |
-| Track false positive and false negative rates from analyst verdicts | Without verdict outcome tracking, the team does not know how many fraud cases are being missed or over-flagged | Every analyst verdict (Confirmed Fraud / False Positive / Approved) is persisted to PostgreSQL with case linkage; verdict aggregates are queryable | Quantifies the real cost of scoring error in operational terms | High |
-| Feed confirmed fraud and false-positive verdicts back into model retraining | The initial model is trained on synthetic data; institution verdicts and confirmed outcomes become the higher-value calibration layer | Verdict records in PostgreSQL are the basis for a labelled outcome dataset that can drive retraining | Improves model precision and recall over time as real institution fraud patterns replace synthetic training data | High |
-| Add score distribution and feature drift monitoring | A model calibrated today may degrade silently as fraud patterns and customer behaviour evolve | The scoring pipeline produces per-transaction risk scores; score distribution aggregates over time are the input signal for drift detection | Prevents silent model degradation before it causes missed fraud at portfolio scale | Medium |
-| Extend behavioural features using account, device, payee, and merchant history | Fraud that mimics legitimate customer behaviour is invisible to transaction-level scoring alone | The behavioural boost layer already activates on entity-level deviation columns; extended features require enriched transaction context from upstream data | Detects account takeover, synthetic identity, and mule-account patterns that pure transaction scoring misses | Medium |
-| Expand graph intelligence with velocity rings, temporal fan patterns, and account clusters | Coordinated fraud rings and structuring patterns require temporal and network-topology views beyond a single scan window | The graph boost layer already implements shared-device and fan-in/fan-out detection; velocity ring patterns require temporal linkage across transactions | Detects money laundering structuring and coordinated ring patterns that static scoring cannot surface | Medium |
-| Add cost-sensitive thresholds based on fraud loss, review cost, and customer friction | A single threshold treats a $50 transaction and a $50,000 transaction identically; that is not operationally sound | Risk tier assignment (P0-P3) already incorporates score-based differentiation; institution-specific cost curves drive threshold separation | Maximises expected loss prevention relative to available review resource | Medium |
-| Separate real-time blocking threshold from review threshold | Blocking a legitimate high-value customer transaction carries significant cost; the review threshold should be more sensitive than the block threshold | REVIEW_THRESHOLD and BLOCK_THRESHOLD are independent environment variables; institution calibration tunes both independently | Reduces false block rate on high-value customers while maintaining detection sensitivity | Medium |
-| Introduce champion/challenger model governance | A production fraud model needs safe experimentation paths before rollout; full replacement without shadow testing creates unnecessary risk | The model loads from a serialised artifact; a champion/challenger architecture routes a percentage of traffic to a challenger model for comparison | Allows safer model evolution without exposing the full portfolio to an untested configuration | Medium |
-| Monitor rule fatigue and rule decay | Deterministic rules that were relevant at launch may become ineffective as fraud patterns shift and attackers adapt | Rule flag firing rates are computable from prediction records in PostgreSQL; a rule performance view detects decaying coverage | Prevents false confidence in stale rule controls | Lower |
-| Feed downstream chargebacks and disputes back into case outcomes | Chargebacks often arrive weeks after a transaction is approved; that confirmed fraud signal is valuable model and threshold calibration input | The verdict capture infrastructure supports a future chargeback ingestion endpoint that writes retrospective CONFIRM_FRAUD verdicts against case records | Closes the feedback loop between analyst decisions today and fraud outcomes weeks later | Lower |
-
----
-
-## Screenshot Gallery
-
-| # | Screen | File |
-|---|---|---|
-| 1 | Fraud Intelligence Command Center: live KPI strip, pipeline map, system status | [01_overview_command_center.png](docs/screenshots/01_overview_command_center.png) |
-| 2 | Risk Command Dashboard: case intelligence stats, decision mix, verdict outcomes | [02_risk_command_dashboard.png](docs/screenshots/02_risk_command_dashboard.png) |
-| 3 | Transaction Intake: guided form with scoring inputs and investigation context | [03_transaction_intake.png](docs/screenshots/03_transaction_intake.png) |
-| 4 | Scoring Result Handoff: risk score, tier assignment, reason codes | [04_scoring_result_handoff.png](docs/screenshots/04_scoring_result_handoff.png) |
-| 5 | Review Queue Prioritization: P0-P3 tiers, score bars, status filters | [05_review_queue_prioritization.png](docs/screenshots/05_review_queue_prioritization.png) |
-| 6 | Case Dossier Evidence: grouped signals, lifecycle timeline, model attribution | [06_case_dossier_evidence.png](docs/screenshots/06_case_dossier_evidence.png) |
-| 7 | AI Investigation Panel: structured brief, version-tracked traceability, bounded failure handling | [07_ai_investigation_panel.png](docs/screenshots/07_ai_investigation_panel.png) |
-| 8 | Analyst Verdict Panel: confirm or override, workflow dispatch linkage | [08_analyst_verdict_panel.png](docs/screenshots/08_analyst_verdict_panel.png) |
-| 9 | Case Workflow Audit Trail: event log, timestamps, case linkage | [09_case_workflow_audit_trail.png](docs/screenshots/09_case_workflow_audit_trail.png) |
-| 10 | False Positive Review Case: analyst override with reason capture | [10_false_positive_review_case.png](docs/screenshots/10_false_positive_review_case.png) |
-| 11 | Workflow Events Audit Trail: complete event log with source and status filters | [11_workflow_events_audit_trail.png](docs/screenshots/11_workflow_events_audit_trail.png) |
-| 12 | Reliability Metrics Center: health verdict, SLO panels, failure spotlight | [12_reliability_metrics_center.png](docs/screenshots/12_reliability_metrics_center.png) |
-
----
-
-## Live Inspection Environment
-
-Live inspection environment:
-https://transaction-fraud-intelligence-cons.vercel.app
-
-Backend API and Swagger:
-https://fraud-console-api.onrender.com/docs
-
-The hosted inspection environment runs the console on Vercel, Render, and Neon Postgres in
-synchronous scoring mode. It supports transaction scoring, analyst triage, evidence-led
-case review, workflow audit views, and small portfolio risk scans on controlled synthetic
-transaction data.
-
-The local Docker Compose package remains the full-stack runtime for Kafka-backed
-asynchronous scoring, local LLM investigation brief generation, and workflow automation.
-Kafka, local LLM inference, and n8n automation are intentionally excluded from the hosted
-free-tier profile. In this profile, `/health/detailed` reports Postgres as healthy while
-Kafka and Ollama are unavailable by design.
-
----
-
-## Local Setup
-
-**Prerequisites:** Docker Desktop, Node.js 18+, Python 3.11+. Ollama on host for AI
-investigations.
-
-**Start the backend stack:**
+```http
+GET /cases/{id}/explain
 ```
+
+The analyst can examine the predictive contribution of each feature alongside rule-based decisions and additional risk indicators.
+
+Presenting these separately makes it possible to distinguish the model's assessment from subsequent adjustments introduced by other components.
+
+### AI-assisted investigation
+
+The investigation service assembles the available case evidence and uses a locally hosted language model through Ollama to prepare a structured investigation brief.
+
+The brief covers relevant risk factors, mitigating evidence, triggered controls and suggested areas for further investigation.
+
+Each investigation record retains the configuration associated with its generation. Failed attempts produce a persistent failure state that the analyst can inspect.
+
+<details>
+<summary><strong>View AI investigation interface</strong></summary>
+
+<p align="center">
+  <a href="docs/screenshots/07_ai_investigation_panel.png">
+    <img src="docs/screenshots/07_ai_investigation_panel.png" width="800" alt="AI-assisted investigation brief presenting supporting evidence, risk factors, mitigating considerations and recommendations.">
+  </a>
+</p>
+
+[Open the full-size investigation panel](docs/screenshots/07_ai_investigation_panel.png)
+
+</details>
+
+### Analyst decisions and audit history
+
+The investigator reviews the available evidence and records a formal verdict.
+
+The system persists investigation records, analyst decisions and subsequent workflow events so that another reviewer can reconstruct how a case progressed.
+
+| Stage | Recorded information |
+|---|---|
+| Transaction assessment | Transaction attributes, risk score, recommendation and reason codes |
+| Investigation | Supporting evidence, model contributions and advisory output |
+| Analyst review | Verdict and associated decision information |
+| Workflow dispatch | Downstream automation request |
+| Workflow confirmation | Callback event and recorded outcome |
+| Reliability monitoring | Workflow completion, failures and outstanding callbacks |
+
+---
+
+## Portfolio risk analysis
+
+The portfolio processing service evaluates transaction files asynchronously. It processes records in batches, persists individual assessments and maintains aggregate counts as the scan progresses.
+
+Analysts can resume a previous scan, filter results by priority, inspect individual transactions and promote selected records into the investigation workflow.
+
+### Investigation priorities
+
+| Priority | Interpretation |
+|---|---|
+| **P0** | Critical priority |
+| **P1** | High priority |
+| **P2** | Intermediate priority |
+| **P3** | Lower priority |
+
+Portfolio priorities determine the order in which transactions can be examined. Transaction recommendations and analyst verdicts remain separate parts of the decision process.
+
+### Priority distribution across experiments
+
+| Synthetic portfolio | Transactions | P0 and P1 | P2 | P3 |
+|---|---:|---:|---:|---:|
+| Legacy transaction sample | 10,000 | 24.59% | 0.00% | 75.41% |
+| Enriched banking sample | 10,000 | 24.55% | 5.33% | 70.12% |
+| Five-million benchmark | 5,000,000 | 24.45% | 0.00% | 75.55% |
+| Ten-million benchmark | 10,000,000 | 84.20% | 0.00% | 15.80% |
+
+The five-million-transaction run assigned 1,222,251 transactions to the two highest priority tiers. The ten-million-transaction run produced a substantially different distribution, with 8,420,051 transactions assigned to P1.
+
+This variation has important implications for investigation capacity. A system may sustain the required scoring throughput while generating a volume of alerts that exceeds the available analyst capacity.
+
+Threshold selection therefore needs to account for portfolio composition, investigation costs and the number of cases that can realistically be reviewed.
+
+<details>
+<summary><strong>View transaction counts by priority tier</strong></summary>
+
+| Portfolio | P0 | P1 | P2 | P3 |
+|---|---:|---:|---:|---:|
+| 10K legacy | 1,546 | 913 | 0 | 7,541 |
+| 10K enriched | 2,080 | 375 | 533 | 7,012 |
+| 5M | 749,839 | 472,412 | 0 | 3,777,749 |
+| 10M | 0 | 8,420,051 | 0 | 1,579,949 |
+
+The priority distributions describe the routing behaviour of the scoring system against controlled synthetic inputs.
+
+They do not establish recall, precision, fraud prevalence or financial savings.
+
+</details>
+
+[Portfolio benchmark evidence](docs/RISK_SCAN_BENCHMARKS.md)
+
+---
+
+## Performance benchmarks
+
+I evaluated the portfolio processing architecture across progressively larger transaction volumes, examining ingestion, scoring, data retrieval, export performance and service stability.
+
+The largest completed experiment processed ten million synthetic transactions.
+
+### Processing performance
+
+| Metric | Observed result |
+|---|---:|
+| Transactions submitted | 10,000,000 |
+| Transactions processed | **10,000,000** |
+| Invalid transactions | 0 |
+| Skipped transactions | 0 |
+| Processing duration | ~103 min 35 s |
+| Average throughput | **~1,610 transactions/s** |
+| Aggregate transaction value | $25,095,000,000 |
+| Transaction value assigned to P1 | $24,455,516,419 |
+| Asynchronous upload acceptance | 5.79 s |
+
+### Data retrieval
+
+| Operation | Observed response time |
+|---|---:|
+| Portfolio summary | 8 ms |
+| First results page | 676 ms |
+| Second results page | 247 ms |
+| Results page 1,000 | **379 ms** |
+| P1 filter, 8,420,051 matching records | 4.188 s |
+| P3 filter, 1,579,949 matching records | 604 ms |
+
+### Streaming export
+
+| Metric | Observed result |
+|---|---:|
+| Exported transactions | 10,000,000 |
+| CSV lines, including header | 10,000,001 |
+| Downloaded bytes | 1,718,562,740 |
+| Export size | **~1.60 GiB** |
+| Time to first byte | **6.987 ms** |
+| Complete export duration | **113.63 s** |
+| API restarts during export | 0 |
+| Out-of-memory termination | No |
+
+<details>
+<summary><strong>View benchmark methodology and runtime configuration</strong></summary>
+
+The benchmark used a locally hosted Docker environment and a controlled synthetic transaction portfolio.
+
+| Parameter | Configuration |
+|---|---|
+| Processing mode | Asynchronous portfolio scan |
+| Input format | CSV |
+| Input size | 754,587,572 bytes |
+| Transaction volume | 10,000,000 |
+| Processing batch size | 2,000 |
+| Result persistence | PostgreSQL |
+| Result retrieval | Indexed server-side pagination |
+| Export | Server-side cursor streaming |
+| In-memory duplicate tracking | Disabled for the synthetic benchmark |
+| Transaction identifiers | Unique synthetic identifiers |
+
+The benchmark configuration included:
+
+```dotenv
+RISK_SCAN_MAX_ROWS=10000000
+RISK_SCAN_CHUNK_SIZE=2000
+RISK_SCAN_ENABLE_IN_MEMORY_DEDUP=false
+```
+
+In-memory duplicate tracking was disabled because the benchmark generator supplied unique transaction identifiers. Maintaining an in-memory set across the entire portfolio would otherwise increase memory consumption with transaction volume.
+
+Production ingestion would require a durable duplicate-detection strategy appropriate to the transaction source and delivery guarantees.
+
+The reported response times are individual observations from the documented environment. They exclude conclusions about sustained concurrent-user performance, tail latency and production service-level objectives.
+
+</details>
+
+[Complete benchmark report](docs/RISK_SCAN_BENCHMARKS.md)
+
+---
+
+## Engineering decisions
+
+### Separating portfolio export from interactive pagination
+
+The original export implementation reused the same retrieval logic as the analyst interface.
+
+At five million transactions, the export ran for approximately 26 minutes and 55 seconds without returning its first byte. The API restarted during the attempt.
+
+I introduced a dedicated export path using a PostgreSQL server-side cursor and a bounded iterator. The API streams successive batches to the client without materialising the entire result set in application memory.
+
+| Experiment | Export behaviour | Outcome |
+|---|---|---|
+| 5M, original implementation | Pagination-based retrieval | Timed out before first byte |
+| 5M, revised implementation | Server-side cursor streaming | Completed in 61.46 s |
+| 7.5M | Streaming export | Completed in 98.64 s |
+| 10M | Streaming export | Completed in 113.63 s |
+
+This change allowed interactive queries and bulk exports to use retrieval strategies suited to their respective workloads.
+
+### Designing indexes around analyst queries
+
+At 7.5 million transactions, retrieving ordered results required the database to examine and sort large numbers of records.
+
+I introduced composite indexes aligned with the scan identifier, priority filter and risk ordering used by the interface.
+
+```sql
+(scan_id, risk_score DESC NULLS LAST, row_number ASC)
+
+(scan_id, tier, risk_score DESC NULLS LAST, row_number ASC)
+```
+
+The first supports ordered retrieval within a portfolio. The second supports the same ordering when an analyst selects a particular risk tier.
+
+The subsequent ten-million-transaction experiment retrieved page 1,000 in 379 milliseconds.
+
+The high-priority filter remained more expensive because it matched over eight million records. This is an area for further query optimisation.
+
+### Maintaining incremental portfolio statistics
+
+An earlier implementation recalculated priority counts by repeatedly scanning previously processed rows.
+
+At 500,000 transactions, this introduced substantial repeated work as each additional batch increased the number of records examined.
+
+I replaced the repeated aggregation with running counters updated during batch processing. The portfolio summary can then retrieve the accumulated state directly.
+
+### Separating scoring from AI inference
+
+Transaction assessment and language model inference have different computational requirements and failure characteristics.
+
+The asynchronous architecture assigns these responsibilities to separate consumers. A delayed or unavailable language model can leave an investigation brief incomplete while preserving the transaction assessment and existing case evidence.
+
+The investigation service records failures explicitly, allowing an analyst to distinguish an incomplete investigation from a completed assessment.
+
+### Verifying downstream workflow completion
+
+Successfully dispatching an automation request establishes that an action was requested. It leaves the outcome unresolved.
+
+The workflow integration records callback events in PostgreSQL. Reliability monitoring uses those events to identify completed actions, failures and outstanding confirmations.
+
+<details>
+<summary><strong>View the engineering changes across benchmark scales</strong></summary>
+
+| Scale | Observed constraint | Engineering response |
+|---|---|---|
+| 500K | Repeated aggregation increased processing cost | Incremental priority counters |
+| 2.5M | PostgreSQL table bloat and export buffering affected performance | Database space reclamation and streaming responses |
+| 5M | Export timed out before the first byte | Dedicated server-side cursor export |
+| 7.5M | Large result sets required expensive sorting | Composite ordered indexes |
+| 7.5M | In-memory duplicate tracking increased with portfolio size | Configurable duplicate tracking for controlled benchmarks |
+| 10M | End-to-end verification of processing, retrieval and export | Completed full portfolio benchmark |
+| AI inference failure | Incomplete investigation attempts lacked sufficient visibility | Persistent investigation failure records |
+| Workflow dispatch | Downstream completion could not be established from dispatch alone | Callback persistence and reliability monitoring |
+
+[Detailed engineering case study](docs/PORTFOLIO_CASE_STUDY.md)
+
+</details>
+
+---
+
+## Event processing and workflow automation
+
+The local deployment uses Redpanda as a Kafka-compatible event broker. Dedicated consumers process scoring requests and investigation activity independently.
+
+| Event topic | Responsibility |
+|---|---|
+| `transactions.raw` | Incoming transaction events |
+| `transactions.scored` | Completed scoring results |
+| `cases.created` | Newly created investigation cases |
+| `cases.investigate` | Investigation requests |
+
+The scoring service supports synchronous and asynchronous execution through configuration.
+
+In synchronous mode, the API calculates and returns the transaction assessment directly. In asynchronous mode, the scoring consumer processes submitted events independently.
+
+The investigation consumer handles advisory generation, while n8n coordinates downstream workflow activity through webhook dispatch and callbacks.
+
+<details>
+<summary><strong>View workflow events and reliability monitoring</strong></summary>
+
+<p align="center">
+  <a href="docs/screenshots/11_workflow_events_audit_trail.png">
+    <img src="docs/screenshots/11_workflow_events_audit_trail.png" width="800" alt="Workflow event history showing dispatch activity and downstream callback records.">
+  </a>
+</p>
+
+[Open the full-size workflow history](docs/screenshots/11_workflow_events_audit_trail.png)
+
+<p align="center">
+  <a href="docs/screenshots/12_reliability_metrics_center.png">
+    <img src="docs/screenshots/12_reliability_metrics_center.png" width="800" alt="Reliability monitoring interface showing workflow outcomes and service activity.">
+  </a>
+</p>
+
+[Open the full-size reliability view](docs/screenshots/12_reliability_metrics_center.png)
+
+</details>
+
+---
+
+## Testing and reliability
+
+The documented release assessment covers repository integrity, model availability, frontend compilation and browser-based investigation workflows.
+
+| Verification | Recorded result |
+|---|---:|
+| Release readiness checks | **40 / 40 passed** |
+| Playwright end-to-end checks | **11 / 11 passed** |
+| Frontend TypeScript build | Passed |
+| Model artefact checksum | Verified |
+| Ten-million-row processing | Completed |
+| Ten-million-row streaming export | Completed |
+
+<details>
+<summary><strong>View validation commands and prerequisites</strong></summary>
+
+**Release readiness**
+
+Run from the repository root.
+
+```bash
+python scripts/verify_release_readiness.py
+```
+
+The release readiness script performs local inspection without initiating portfolio scans or language model inference.
+
+**Frontend compilation**
+
+```bash
+cd fraud-console
+npm run build
+```
+
+**End-to-end browser testing**
+
+Start the required application services before running the browser tests.
+
+From the `fraud-console` directory:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The recorded end-to-end assessment used headless Chromium against a running application stack.
+
+**Service health**
+
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/health/detailed
+```
+
+The detailed health response depends on which services are enabled in the deployment environment.
+
+</details>
+
+[ML operations and readiness assessment](docs/MLOPS_READINESS.md)
+
+---
+
+## Application gallery
+
+The following views cover the analyst workflow from transaction intake through investigation, decision recording and operational monitoring.
+
+<details>
+<summary><strong>01. Fraud operations overview</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/01_overview_command_center.png" width="820" alt="Fraud operations command centre and portfolio overview.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/01_overview_command_center.png)
+
+</details>
+
+<details>
+<summary><strong>02. Portfolio risk dashboard</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/02_risk_command_dashboard.png" width="820" alt="Portfolio risk dashboard displaying aggregate risk indicators and transaction activity.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/02_risk_command_dashboard.png)
+
+</details>
+
+<details>
+<summary><strong>03. Transaction intake</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/03_transaction_intake.png" width="820" alt="Transaction intake form for submitting payment and account information.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/03_transaction_intake.png)
+
+</details>
+
+<details>
+<summary><strong>04. Scoring results and investigation handoff</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/04_scoring_result_handoff.png" width="820" alt="Transaction scoring result with risk indicators and investigation handoff.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/04_scoring_result_handoff.png)
+
+</details>
+
+<details>
+<summary><strong>05. Analyst review queue</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/05_review_queue_prioritization.png" width="820" alt="Analyst review queue showing transaction prioritisation and case filters.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/05_review_queue_prioritization.png)
+
+</details>
+
+<details>
+<summary><strong>06. Case dossier and supporting evidence</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/06_case_dossier_evidence.png" width="820" alt="Case dossier showing the evidence associated with an individual fraud assessment.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/06_case_dossier_evidence.png)
+
+</details>
+
+<details>
+<summary><strong>07. AI-assisted investigation</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/07_ai_investigation_panel.png" width="820" alt="AI investigation panel showing a structured advisory brief.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/07_ai_investigation_panel.png)
+
+</details>
+
+<details>
+<summary><strong>08. Analyst verdict</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/08_analyst_verdict_panel.png" width="820" alt="Analyst verdict interface for recording investigation outcomes.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/08_analyst_verdict_panel.png)
+
+</details>
+
+<details>
+<summary><strong>09. Case history and audit trail</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/09_case_workflow_audit_trail.png" width="820" alt="Case history showing investigation activity and recorded workflow events.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/09_case_workflow_audit_trail.png)
+
+</details>
+
+<details>
+<summary><strong>10. False-positive investigation</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/10_false_positive_review_case.png" width="820" alt="Review of a transaction assessed as a false positive by an analyst.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/10_false_positive_review_case.png)
+
+</details>
+
+<details>
+<summary><strong>11. Workflow events</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/11_workflow_events_audit_trail.png" width="820" alt="Workflow event records showing automation dispatch and callbacks.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/11_workflow_events_audit_trail.png)
+
+</details>
+
+<details>
+<summary><strong>12. Reliability monitoring</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/12_reliability_metrics_center.png" width="820" alt="Operational monitoring interface showing workflow reliability and system activity.">
+</p>
+
+[Open full-size screenshot](docs/screenshots/12_reliability_metrics_center.png)
+
+</details>
+
+---
+
+## Deployment architecture
+
+The console supports two deployment configurations. The hosted environment provides access to the analyst experience, while the local Docker environment supports the complete event-driven architecture.
+
+| Capability | Hosted demonstration | Local deployment |
+|---|:---:|:---:|
+| Transaction scoring | Yes | Yes |
+| Analyst review queue | Yes | Yes |
+| Case investigation | Yes | Yes |
+| Verdict capture | Yes | Yes |
+| Portfolio processing | Limited volume | Configurable |
+| Kafka-compatible event processing | No | Yes |
+| Local language model inference | No | Yes |
+| n8n workflow automation | No | Yes |
+
+### Interactive demonstration
+
+[Open the Fraud Intelligence Console](https://transaction-fraud-intelligence-cons.vercel.app) · [Explore the API](https://fraud-console-api.onrender.com/docs)
+
+The hosted environment uses Vercel, Render and Neon PostgreSQL. It runs in synchronous scoring mode and supports investigation using controlled synthetic transaction data.
+
+Kafka, Ollama and n8n are excluded from this deployment configuration. Their availability in the detailed health response reflects the selected runtime.
+
+The ten-million-transaction benchmark was conducted in the local environment.
+
+<details>
+<summary><strong>View local services and engineering stack</strong></summary>
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Application interface | Next.js 16, React 19, TypeScript | Transaction submission and analyst investigation |
+| Interface components | Tailwind CSS, TanStack Query, Recharts | Presentation, server state and visual analysis |
+| API | FastAPI, Pydantic, Uvicorn | Request validation and service orchestration |
+| Database | PostgreSQL 16 | Transaction, case and workflow persistence |
+| Data access | SQLAlchemy, Alembic | Database operations and schema migrations |
+| Cache | Redis 7 | Fast state access and supporting controls |
+| Event broker | Redpanda | Kafka-compatible event processing |
+| Scoring consumer | Python, kafka-python | Asynchronous transaction assessment |
+| Investigation consumer | Python, Ollama | AI-assisted investigation |
+| Machine learning | XGBoost, scikit-learn | Predictive fraud scoring |
+| Explainability | TreeSHAP | Individual feature contributions |
+| Workflow automation | n8n | Downstream workflow execution and callbacks |
+| Browser testing | Playwright | End-to-end application verification |
+| Containerisation | Docker Compose | Local service orchestration |
+
+</details>
+
+---
+
+## Quick start
+
+The following instructions describe the local evaluation environment for authorised use under the repository licence.
+
+### Prerequisites
+
+- Docker Desktop or Docker Engine with Docker Compose
+- Python 3.11 or later
+- Node.js 20.9.0 or later
+- npm
+- Ollama for local AI-assisted investigation
+
+The fitted XGBoost model is included in the repository. Initial execution does not require a separate training run.
+
+<details>
+<summary><strong>1. Clone the repository and configure the environment</strong></summary>
+
+```bash
+git clone https://github.com/IjazKakkodDS/transaction-fraud-intelligence-console.git
+cd transaction-fraud-intelligence-console
+```
+
+Create a local `.env` file from the supplied template if one does not already exist.
+
+**Windows PowerShell**
+
+```powershell
+if (-not (Test-Path .env)) {
+    Copy-Item .env.example .env
+}
+```
+
+**Linux and macOS**
+
+```bash
+test -f .env || cp .env.example .env
+```
+
+The Docker configuration uses the PostgreSQL service name `postgres` and the internal Redpanda broker address `redpanda:29092`.
+
+Review the database connection, scoring configuration and optional service settings in `.env` before starting the application.
+
+Keep credentials and environment-specific configuration outside version control.
+
+</details>
+
+<details>
+<summary><strong>2. Start the backend services</strong></summary>
+
+Run from the repository root.
+
+```bash
 docker compose up -d --build
 docker compose run --rm api alembic upgrade head
 ```
 
-**Start the frontend:**
+Inspect the running services.
+
+```bash
+docker compose ps
 ```
+
+Check API availability.
+
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/health/detailed
+```
+
+[Local API documentation](http://localhost:8000/docs)
+
+</details>
+
+<details>
+<summary><strong>3. Start the frontend</strong></summary>
+
+Open a separate terminal from the repository root.
+
+```bash
 cd fraud-console
-npm install
+npm ci
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-**Seed review cases:**
-```
+</details>
+
+<details>
+<summary><strong>4. Create example investigation cases</strong></summary>
+
+Select **Launch Guided Investigation** from the application home page.
+
+Alternatively, run the case generation script from the repository root with the API available.
+
+```bash
+python -m pip install requests
 python scripts/seed_review_cases.py
 ```
 
-Or click **Launch Guided Investigation** on the command center home page after the
-stack is live.
+The script creates two example cases covering an existing false-positive verdict and an elevated-risk transaction awaiting review.
 
-**Health checks:**
+</details>
+
+<details>
+<summary><strong>5. Configure asynchronous transaction processing</strong></summary>
+
+The supplied environment template enables synchronous scoring by default.
+
+```dotenv
+SYNC_SCORING_ENABLED=true
 ```
-curl http://localhost:8000/health
-curl http://localhost:8000/health/detailed
+
+To use the scoring consumer as the primary transaction scoring path, configure:
+
+```dotenv
+SYNC_SCORING_ENABLED=false
+KAFKA_BOOTSTRAP_SERVERS=redpanda:29092
 ```
 
-**API documentation:** [http://localhost:8000/docs](http://localhost:8000/docs)
+Recreate the affected services after changing the configuration.
 
-**Model artifact:** `saved_models/fraud_model.pkl` is tracked in the repository
-(approximately 106 KB). No separate download or training step is needed for a fresh
-clone. See [docs/MODEL_CARD.md](docs/MODEL_CARD.md) for the artifact contract, feature
-schema, and checksum.
+```bash
+docker compose up -d --force-recreate api scoring-consumer
+```
+
+Confirm broker and consumer availability before submitting transactions for asynchronous processing.
+
+</details>
+
+<details>
+<summary><strong>6. Configure local AI-assisted investigation</strong></summary>
+
+Install Ollama on the host and obtain the model configured in `.env`.
+
+```bash
+ollama pull mistral:latest
+```
+
+The supplied configuration uses:
+
+```dotenv
+OLLAMA_BASE_URL=http://host.docker.internal:11434
+OLLAMA_MODEL=mistral:latest
+OLLAMA_TIMEOUT=300
+```
+
+Ensure the Ollama service is running and reachable from the investigation consumer.
+
+Docker installations on Linux may require additional host networking configuration.
+
+The core scoring and analyst review workflows remain available when local inference is unavailable.
+
+</details>
+
+<details>
+<summary><strong>7. Review portfolio processing configuration</strong></summary>
+
+The supplied environment template uses conservative limits for local evaluation.
+
+```dotenv
+RISK_SCAN_MAX_ROWS=50000
+RISK_SCAN_CHUNK_SIZE=2000
+RISK_SCAN_EXPORT_BATCH_SIZE=10000
+RISK_SCAN_ENABLE_IN_MEMORY_DEDUP=true
+```
+
+The ten-million-transaction experiment used a separate benchmark configuration and synthetic transaction identifiers with guaranteed uniqueness.
+
+Review available database storage, memory, transaction uniqueness and processing requirements before increasing portfolio limits.
+
+[Benchmark configuration and experimental conditions](docs/RISK_SCAN_BENCHMARKS.md)
+
+</details>
 
 ---
 
-## Validation and Reproducibility
+## Technical documentation
 
-| Check | Result |
+| Documentation | Contents |
 |---|---|
-| Release readiness (40 automated checks) | 40 / 40 PASS |
-| Frontend TypeScript build | PASS |
-| E2E Playwright checks (11 checks, headless Chromium, live stack) | 11 / 11 PASS |
-| Detailed health endpoint | GET /health/detailed: components report per runtime profile |
-| Model artifact checksum | Verified in CI (fraud_model.pkl MD5) |
-| Public release hygiene | Public README links only curated product, model, benchmark, and executive documentation |
-
-**Run release readiness checks:**
-```
-python scripts/verify_release_readiness.py
-```
-
-**Run E2E checks (requires live stack):**
-```
-cd fraud-console
-npm run test:e2e
-```
+| [System overview](docs/SYSTEM_SNAPSHOT.md) | Architecture, application capabilities and operational boundaries |
+| [Engineering case study](docs/PORTFOLIO_CASE_STUDY.md) | Engineering decisions, implementation challenges and measured outcomes |
+| [Portfolio benchmarks](docs/RISK_SCAN_BENCHMARKS.md) | Processing methodology, performance measurements and scalability investigations |
+| [Model card](docs/MODEL_CARD.md) | Predictive model, training configuration, feature definitions and artefact verification |
+| [ML operations](docs/MLOPS_READINESS.md) | Model lifecycle, validation controls and operational readiness |
 
 ---
 
-## Public Documentation
+## Engineering roadmap
 
-| Document | Purpose |
+The next engineering priorities concern the financial consequences of fraud decisions, the reliability of distributed processing and the capacity of investigation teams.
+
+| Engineering objective | Planned development |
 |---|---|
-| [docs/PORTFOLIO_CASE_STUDY.md](docs/PORTFOLIO_CASE_STUDY.md) | Full system and benchmark narrative for technical reviewers |
-| [docs/SYSTEM_SNAPSHOT.md](docs/SYSTEM_SNAPSHOT.md) | System identity, runtime configuration, and operational boundaries |
-| [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Model artifact contract, feature schema, checksum, and governance notes |
-| [docs/RISK_SCAN_BENCHMARKS.md](docs/RISK_SCAN_BENCHMARKS.md) | Verified 10M benchmark evidence with full metric tables |
-| [docs/MLOPS_READINESS.md](docs/MLOPS_READINESS.md) | MLOps maturity and production expansion roadmap |
+| **Cost-sensitive fraud assessment** | Incorporate transaction value, expected fraud loss, investigation cost and customer friction into decision thresholds. |
+| **Model evaluation** | Evaluate precision-recall behaviour, probability calibration and detection performance against representative labelled outcomes. |
+| **Investigation capacity** | Examine priority thresholds against analyst availability, queue growth and case resolution times. |
+| **Temporal validation** | Evaluate model performance across successive transaction periods and changing fraud patterns. |
+| **Graph intelligence** | Extend network analysis to time-dependent account relationships and coordinated transaction sequences. |
+| **Distributed reliability** | Strengthen durable deduplication, replay handling, consumer recovery and delivery guarantees. |
+| **Database performance** | Optimise high-cardinality filtering, portfolio retention and retrieval across concurrent workloads. |
+| **Operational monitoring** | Measure end-to-end latency, consumer lag, queue depth and workflow completion under sustained load. |
+| **Model governance** | Establish model version comparisons, approval controls, performance monitoring and rollback procedures. |
+
+## System boundaries
+
+The Fraud Intelligence Console supports transaction assessment, portfolio screening, investigation and workflow analysis using synthetic financial data.
+
+The documented benchmarks establish processing and retrieval performance within the tested environment. Assessing fraud detection effectiveness requires representative labelled transactions, temporal evaluation and institution-specific cost assumptions.
+
+Aggregate transaction values represent the value of transactions processed. They do not represent confirmed fraud losses, recoveries or prevented losses.
+
+AI-generated investigation briefs provide advisory context. Analysts retain responsibility for interpreting the evidence and recording decisions.
+
+Institutional deployment would additionally require access controls, data protection, model validation, operational resilience testing and integration with the institution's payment and investigation infrastructure.
 
 ---
 
-## Tech Stack
+## Licence
 
-| Layer | Technologies |
-|---|---|
-| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS, TanStack Query, Recharts |
-| Backend | FastAPI, Pydantic, Uvicorn |
-| Persistence | PostgreSQL 16, SQLAlchemy ORM, Alembic |
-| Eventing | Redpanda (Kafka-compatible), kafka-python consumers |
-| Cache | Redis 7 |
-| Scoring | XGBoost 3.0+, scikit-learn, 4-layer fraud scoring engine |
-| AI Investigation | Ollama, evidence-grouped prompting, version-tracked AI brief traceability, structured report persistence |
-| Workflow | n8n, webhook dispatch, HTTP callback audit pattern |
-| Testing | Playwright 1.60+ |
-| Runtime | Docker Compose (7 services) |
+Copyright © 2026 Ijaz Kakkod. All rights reserved.
 
----
+The source code is available for inspection and technical evaluation under the terms of the repository licence.
 
-## Engineering Summary
+Copying, modification, redistribution, hosting, deployment, sublicensing, incorporation or other use requires prior written permission from the copyright holder, subject to the terms of the licence.
 
-A transaction fraud decisioning platform built across a 7-service Docker Compose runtime.
-Implements 4-layer event-driven scoring (XGBoost model + rule controls + behavioural
-profiling + graph mule-network detection), PostgreSQL persistence with composite-indexed
-10M-row queries, evidence-grouped Case Dossiers with TreeSHAP model attribution, hardened
-AI investigation briefs with version-tracked investigation brief traceability, workflow automation audit trails
-with callback-based reliability monitoring, and a verified 10M-transaction Portfolio Risk
-Scan benchmark: ~1,610 transactions/sec average throughput, $25.1B portfolio exposure scored,
-1.64 GiB streaming export at 6.987 ms time to first byte, zero API restarts.
-
-Consistent tier routing across three benchmark runs (5M-transaction scan, 10K legacy scan, 10K
-rich banking scan): 24-25% of transactions routed to P0-P1 priority review, 70-75% to
-P3 low-risk, on controlled synthetic data. Validated through adversarial simulation across
-five fraud pattern families and 11/11 E2E Playwright checks. Governed by a documentation
-package covering consumer durability, auth/RBAC architecture, model governance, and
-deployment readiness. Designed with a documented calibration path for institution-specific
-labelled-outcome calibration, access controls, and production hardening.
-
----
-
-## License
-
-This project is source-available for product inspection and technical evaluation only. All rights are reserved. No permission is granted to copy, modify, redistribute, host, deploy, sublicense, incorporate, or use the code without prior written permission from the author.
-
-See [LICENSE](LICENSE).
+[View licence](LICENSE)
 
 ---
 
 ## Author
 
-**Ijaz Kakkod**
+**Ijaz Kakkod**  
+AI/ML Systems Engineer
 
-Machine Learning Systems &nbsp;|&nbsp; Fraud Intelligence &nbsp;|&nbsp; Decision Intelligence &nbsp;|&nbsp; Model Governance
+Applied AI · Machine Learning Infrastructure · Distributed Systems · Quantitative Modelling
+
+[GitHub](https://github.com/IjazKakkodDS) · [Engineering Portfolio](https://github.com/IjazKakkodDS/IjazKakkodDS)
